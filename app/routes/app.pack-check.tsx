@@ -185,9 +185,10 @@ export default function PackCheck() {
   const [tradeMeError, setTradeMeError] = useState<string | null>(null);
   // Set when Shopify had more open orders than /api/orders loads (150).
   const [ordersCapped, setOrdersCapped] = useState<number | null>(null);
-  // "Trade Me" filter: when off, hides every package containing a Trade Me
-  // order (Trade Me sales-channel orders or synced Trade Me jobs), leaving
-  // website and Shop App orders. On by default, which shows everything.
+  // "Online shop only" filter (in both modes): when on, hides every package
+  // containing a Trade Me order (Trade Me sales-channel / Omnivore orders or
+  // synced Trade Me jobs), leaving website and Shop App orders. Stored as
+  // showTradeMe = false. Off by default, which shows everything.
   const [showTradeMe, setShowTradeMe] = useState(() => {
     try { return localStorage.getItem("packcheck_show_trademe") !== "0"; } catch { return true; }
   });
@@ -257,8 +258,7 @@ export default function PackCheck() {
       if (!groups.has(packKeyOf(order))) groups.set(packKeyOf(order), []);
       groups.get(packKeyOf(order))!.push(order);
     }
-    // The Trade Me filter only applies during Clearance week.
-    if (includeTradeMeRef.current && !showTradeMeRef.current) {
+    if (!showTradeMeRef.current) {
       for (const [key, group] of groups) {
         if (group.some(o => o.tradeMe || o.channel === "Trade Me")) groups.delete(key);
       }
@@ -962,7 +962,7 @@ export default function PackCheck() {
                   {`${includeTradeMe ? "✓ " : ""}Clearance week (${clearanceCount})`}
                 </Button>
               )}
-              {clearanceOn && <Button onClick={toggleShowTradeMe} pressed={showTradeMe}>{showTradeMe ? "✓ Trade Me" : "Trade Me hidden"}</Button>}
+              <Button onClick={toggleShowTradeMe} pressed={!showTradeMe}>{showTradeMe ? "Online shop only" : "✓ Online shop only"}</Button>
               <button
                 type="button"
                 onClick={() => setMuted(m => !m)}
