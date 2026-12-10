@@ -154,9 +154,6 @@ export default function PackCheck() {
   const [sentLegacy, setSentLegacy] = useState<LegacyPackedParcel[]>([]);
   const [unmatchedDispatches, setUnmatchedDispatches] = useState<UnmatchedDispatch[]>([]);
   const [bagQuery, setBagQuery] = useState("");
-  // Packed / Ready to ship hide bags last packed over 14 days ago unless this
-  // is on (not remembered: each visit starts with the tidy view).
-  const [showOlderPacked, setShowOlderPacked] = useState(false);
   const [packed, setPacked] = useState<PackedPackageView[]>([]);
   const [legacyPacked, setLegacyPacked] = useState<LegacyPackedParcel[]>([]);
   // The packer's answer to "add to this existing bag?" per package (suggest
@@ -961,8 +958,8 @@ export default function PackCheck() {
               <Text variant="headingLg" as="h1">Pack Check</Text>
               {clearanceOn && <ButtonGroup variant="segmented">
                 <Button pressed={view === "topack"} onClick={() => switchView("topack")}>{`To pack (${packageCount})`}</Button>
-                <Button pressed={view === "packed"} onClick={() => switchView("packed")}>{`Packed (${bagCounts(packed, legacyPacked, waitingByBag, showOlderPacked).packed})`}</Button>
-                <Button pressed={view === "ready"} onClick={() => switchView("ready")}>{`Ready to ship (${bagCounts(packed, legacyPacked, waitingByBag, showOlderPacked).ready})`}</Button>
+                <Button pressed={view === "packed"} onClick={() => switchView("packed")}>{`Packed (${bagCounts(packed, legacyPacked, waitingByBag).packed})`}</Button>
+                <Button pressed={view === "ready"} onClick={() => switchView("ready")}>{`Ready to ship (${bagCounts(packed, legacyPacked, waitingByBag).ready})`}</Button>
                 <Button pressed={view === "sent"} onClick={() => switchView("sent")}>{`Sent (${buildBags(sentPackages, sentLegacy).length})`}</Button>
               </ButtonGroup>}
             </div>
@@ -999,23 +996,15 @@ export default function PackCheck() {
                     placeholder="Search name, Trade Me username, bag code, order #, SKU or address…"
                   />
                 </div>
-                {view !== "sent" && bagCounts(packed, legacyPacked).older > 0 && (
-                  <Button pressed={showOlderPacked} onClick={() => setShowOlderPacked(v => !v)}>
-                    {`${showOlderPacked ? "✓ " : ""}Show older packed (${bagCounts(packed, legacyPacked).older})`}
-                  </Button>
-                )}
+
               </div>
-              {view !== "sent" && !showOlderPacked && bagCounts(packed, legacyPacked).older > 0 && (
-                <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
-                  Hiding bags last packed more than {OLDER_PACKED_DAYS} days ago.
-                </div>
-              )}
+
             </Layout.Section>
             <Layout.Section>
               <PackedList packages={view === "sent" ? sentPackages : packed} legacy={view === "sent" ? sentLegacy : legacyPacked}
                 days={packedDays} loading={packedLoading} error={packedError}
                 undoingId={undoingId} onUndo={undoPacked} onUndoLegacy={undoLegacyPacked} mode={view} query={bagQuery}
-                waitingByBag={waitingByBag} unmatched={unmatchedDispatches} showOlder={showOlderPacked} />
+                waitingByBag={waitingByBag} unmatched={unmatchedDispatches} />
             </Layout.Section>
           </>
         )}

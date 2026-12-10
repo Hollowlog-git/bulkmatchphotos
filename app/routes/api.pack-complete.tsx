@@ -37,6 +37,10 @@ import {
 
 // Packed, Ready to ship and Sent history cover packages from this many days.
 const PACKED_VIEW_DAYS = 30;
+// Packed and Ready to ship only ever show bags whose most recent packing
+// (first pack or an addition) is within this many days. Sent history keeps
+// the longer window above.
+const UNSENT_MAX_DAYS = 14;
 
 interface ShipTo { source: "Trade Me" | "Shopify"; name: string | null; username: string | null; lines: string[] }
 const MAX_SNAPSHOT_ITEMS = 200;
@@ -322,10 +326,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     .filter((st) => st.status === "dispatched" && !st.purchaseIds.some((id) => knownPurchases.has(id)) && !st.shopifyOrderIds.some((id) => knownOrders.has(id)))
     .map((st) => ({ groupKey: st.groupKey, purchaseIds: st.purchaseIds, shopifyOrderIds: st.shopifyOrderIds, dispatchedAt: st.dispatchedAt, tracking: st.tracking.map((t) => t.reference) }));
 
+  // Unsent bags older than UNSENT_MAX_DAYS (by most recent packing) aren't
+  // returned at all: not shown, not counted, not suggested for additions.
+  const unsentCutoff = new Date(Date.now() - UNSENT_MAX_DAYS * 86400000).toISOString();
+  const bagLastPacked = new Map<string, string>();
+  for (const p of pkgOut) {
+    const prev = bagLastPacked.get(p.bagId);
+    if (!prev || p.packedAt > prev) bagLastPacked.set(p.bagId, p.packedAt);
+  }
+
   return Response.json({
-    days: PACKED_VIEW_DAYS,
-    legacy: legacyOut.filter((l) => l.sentState.state !== "sent"),
-    packages: pkgOut.filter((p) => p.sentState.state !== "sent"),
+    days: UNSENT_MAX_DAYS,
+    legacy: legacyOut.filter((l) => l.sentState.state !== "sent" && l.packedAt > unsentCutoff),
+    packages: pkgOut.filter((p) => p.sentState.state !== "sent" && (bagLastPacked.get(p.bagId) ?? "") > unsentCutoff),
     sentLegacy: legacyOut.filter((l) => l.sentState.state === "sent"),
     sentPackages: pkgOut.filter((p) => p.sentState.state === "sent"),
     unmatchedDispatches,

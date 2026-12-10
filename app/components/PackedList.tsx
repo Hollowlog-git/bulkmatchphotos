@@ -293,7 +293,7 @@ export function PackedList({ packages, legacy = [], days, loading, error, undoin
           </Card>
         )}
         <Text as="p" tone="subdued" variant="bodySm">
-          Sent in the last {days} days: every item and order in the bag is dispatched (by the local app) or fulfilled in Shopify. Searchable history.
+          Sent in the last 30 days: every item and order in the bag is dispatched (by the local app) or fulfilled in Shopify. Searchable history.
         </Text>
         {bags.length === 0 ? (
           <Card><Text as="p" tone="subdued">{query.trim() ? `Nothing matches "${query}".` : "Nothing sent yet."}</Text></Card>
@@ -368,7 +368,7 @@ export function PackedList({ packages, legacy = [], days, loading, error, undoin
   return (
     <BlockStack gap="300">
       <Text as="p" tone="subdued" variant="bodySm">
-        Packed in the last {days} days but not ready to ship yet. A bag moves to "Ready to ship" once everything's
+        Packed or added to in the last {days} days but not ready to ship yet. A bag moves to "Ready to ship" once everything's
         packed and payment and shipping are cleared.
       </Text>
       {bags.map((b) => {
