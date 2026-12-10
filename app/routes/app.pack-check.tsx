@@ -9,7 +9,7 @@ import { assignPackKeys } from "../lib/tradeMeMerge";
 import { Thumb } from "../components/Thumb";
 import { buildPackItems } from "../lib/packItems";
 import { OrderPicker, type OrderPickerOption } from "../components/OrderPicker";
-import { PackedList, bagCounts, buildBags, type LegacyPackedParcel, type PackedPackageView, type UnmatchedDispatch } from "../components/PackedList";
+import { OLDER_PACKED_DAYS, PackedList, bagCounts, buildBags, recentBagKeys, type LegacyPackedParcel, type PackedPackageView, type UnmatchedDispatch } from "../components/PackedList";
 import { CLEARANCE_LABEL, combineClearance, shopifyOrderClearance, tradeMeJobClearance } from "../lib/clearance";
 import { buildWaitingBags, matchBags, pendingAdditionsByBag, type BagIdentity, type BagMatch, type WaitingBagFull } from "../lib/bagMatch";
 
@@ -154,6 +154,9 @@ export default function PackCheck() {
   const [sentLegacy, setSentLegacy] = useState<LegacyPackedParcel[]>([]);
   const [unmatchedDispatches, setUnmatchedDispatches] = useState<UnmatchedDispatch[]>([]);
   const [bagQuery, setBagQuery] = useState("");
+  // Packed / Ready to ship hide bags last packed over 14 days ago unless this
+  // is on (not remembered: each visit starts with the tidy view).
+  const [showOlderPacked, setShowOlderPacked] = useState(false);
   const [packed, setPacked] = useState<PackedPackageView[]>([]);
   const [legacyPacked, setLegacyPacked] = useState<LegacyPackedParcel[]>([]);
   // The packer's answer to "add to this existing bag?" per package (suggest
@@ -703,7 +706,14 @@ export default function PackCheck() {
   const clearanceAll = selectedOrders.length ? sendClearance(selectedOrders) : null;
   const currentClearance = clearanceAll && (clearanceAll.state !== "cleared" || selectedOrders.some(o => o.tradeMe)) ? clearanceAll : null;
   const prepackedAlready = selectedOrders.reduce((n, o) => n + (o.tradeMe?.alreadyPackedItems ?? 0), 0);
-  const waitingBags = buildWaitingBags(packed as any, legacyPacked as any);
+  // Bags last packed over 14 days ago are hidden from Packed / Ready to ship by
+  // default and are never suggested for "Add to existing bag" (most likely
+  // already sent); recent ones only.
+  const recentKeys = recentBagKeys(packed, legacyPacked);
+  const waitingBags = buildWaitingBags(
+    packed.filter((p: any) => recentKeys.has(p.bagId ?? p.id)) as any,
+    legacyPacked.filter(l => recentKeys.has(`legacy:${l.groupKey}`)) as any,
+  );
   // Clearance week mode: the status views (Packed / Ready to ship / Sent)
   // and the existing-bag prompts only show while it's on. The button stays
   // available while CLEAR items are coming through OR packed bags are still
@@ -951,8 +961,8 @@ export default function PackCheck() {
               <Text variant="headingLg" as="h1">Pack Check</Text>
               {clearanceOn && <ButtonGroup variant="segmented">
                 <Button pressed={view === "topack"} onClick={() => switchView("topack")}>{`To pack (${packageCount})`}</Button>
-                <Button pressed={view === "packed"} onClick={() => switchView("packed")}>{`Packed (${bagCounts(packed, legacyPacked, waitingByBag).packed})`}</Button>
-                <Button pressed={view === "ready"} onClick={() => switchView("ready")}>{`Ready to ship (${bagCounts(packed, legacyPacked, waitingByBag).ready})`}</Button>
+                <Button pressed={view === "packed"} onClick={() => switchView("packed")}>{`Packed (${bagCounts(packed, legacyPacked, waitingByBag, showOlderPacked).packed})`}</Button>
+                <Button pressed={view === "ready"} onClick={() => switchView("ready")}>{`Ready to ship (${bagCounts(packed, legacyPacked, waitingByBag, showOlderPacked).ready})`}</Button>
                 <Button pressed={view === "sent"} onClick={() => switchView("sent")}>{`Sent (${buildBags(sentPackages, sentLegacy).length})`}</Button>
               </ButtonGroup>}
             </div>
@@ -981,17 +991,31 @@ export default function PackCheck() {
         {view !== "topack" && (
           <>
             <Layout.Section>
-              <TextField
-                label="Search bags" labelHidden autoComplete="off" clearButton onClearButtonClick={() => setBagQuery("")}
-                value={bagQuery} onChange={setBagQuery}
-                placeholder="Search name, Trade Me username, bag code, order #, SKU or address…"
-              />
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ flex: 1 }}>
+                  <TextField
+                    label="Search bags" labelHidden autoComplete="off" clearButton onClearButtonClick={() => setBagQuery("")}
+                    value={bagQuery} onChange={setBagQuery}
+                    placeholder="Search name, Trade Me username, bag code, order #, SKU or address…"
+                  />
+                </div>
+                {view !== "sent" && bagCounts(packed, legacyPacked).older > 0 && (
+                  <Button pressed={showOlderPacked} onClick={() => setShowOlderPacked(v => !v)}>
+                    {`${showOlderPacked ? "✓ " : ""}Show older packed (${bagCounts(packed, legacyPacked).older})`}
+                  </Button>
+                )}
+              </div>
+              {view !== "sent" && !showOlderPacked && bagCounts(packed, legacyPacked).older > 0 && (
+                <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
+                  Hiding bags last packed more than {OLDER_PACKED_DAYS} days ago.
+                </div>
+              )}
             </Layout.Section>
             <Layout.Section>
               <PackedList packages={view === "sent" ? sentPackages : packed} legacy={view === "sent" ? sentLegacy : legacyPacked}
                 days={packedDays} loading={packedLoading} error={packedError}
                 undoingId={undoingId} onUndo={undoPacked} onUndoLegacy={undoLegacyPacked} mode={view} query={bagQuery}
-                waitingByBag={waitingByBag} unmatched={unmatchedDispatches} />
+                waitingByBag={waitingByBag} unmatched={unmatchedDispatches} showOlder={showOlderPacked} />
             </Layout.Section>
           </>
         )}
