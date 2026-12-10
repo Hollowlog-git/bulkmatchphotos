@@ -92,6 +92,7 @@ interface BagView {
   usernames: string[];
   emails: string[];
   packedAt: string; // first packed
+  lastPackedAt: string; // most recent packing (first pack or an addition)
   pkgs: PackedPackageView[]; // newest first
   legacy: LegacyPackedParcel | null;
   shipTo: ShipTo[];
@@ -139,6 +140,7 @@ export function buildBags(packages: PackedPackageView[], legacy: LegacyPackedPar
       usernames: [...new Set([...pkgs.flatMap((p) => p.identity?.usernames ?? []), ...shipTo.map((s) => s.username).filter((u): u is string => !!u)])],
       emails: [...new Set(pkgs.flatMap((p) => [...(p.identity?.emails ?? []), ...(p.email ? [p.email] : [])]))],
       packedAt: first.packedAt,
+      lastPackedAt: pkgs.map((p) => p.packedAt).sort().slice(-1)[0],
       pkgs,
       legacy: null,
       shipTo,
@@ -160,6 +162,7 @@ export function buildBags(packages: PackedPackageView[], legacy: LegacyPackedPar
       usernames: shipTo.map((s) => s.username).filter((u): u is string => !!u),
       emails: [],
       packedAt: l.packedAt,
+      lastPackedAt: l.packedAt,
       pkgs: [],
       legacy: l,
       shipTo,
@@ -182,9 +185,28 @@ export function buildBags(packages: PackedPackageView[], legacy: LegacyPackedPar
   return bags.sort((a, b) => b.packedAt.localeCompare(a.packedAt));
 }
 
-export function bagCounts(packages: PackedPackageView[], legacy: LegacyPackedParcel[] = [], waitingByBag: Record<string, string[]> = {}) {
+// Packed / Ready to ship hide bags whose MOST RECENT packing is older than
+// this (so a bag added to today gets its full two weeks again). They stay
+// reachable with "Show older packed". To pack is never affected.
+export const OLDER_PACKED_DAYS = 14;
+export function isOlderBag(b: { lastPackedAt: string }, now = Date.now()) {
+  return now - new Date(b.lastPackedAt).getTime() > OLDER_PACKED_DAYS * 86400000;
+}
+
+// Keys of bags recent enough to show by default (used to keep older bags
+// out of "Add to existing bag" suggestions too).
+export function recentBagKeys(packages: PackedPackageView[], legacy: LegacyPackedParcel[] = []) {
+  return new Set(buildBags(packages, legacy).filter((b) => !isOlderBag(b)).map((b) => b.key));
+}
+
+export function bagCounts(packages: PackedPackageView[], legacy: LegacyPackedParcel[] = [], waitingByBag: Record<string, string[]> = {}, showOlder = false) {
   const bags = buildBags(packages, legacy, waitingByBag);
-  return { packed: bags.filter((b) => !b.ready).length, ready: bags.filter((b) => b.ready).length };
+  const shown = bags.filter((b) => showOlder || !isOlderBag(b));
+  return {
+    packed: shown.filter((b) => !b.ready).length,
+    ready: shown.filter((b) => b.ready).length,
+    older: bags.filter((b) => isOlderBag(b)).length,
+  };
 }
 
 // Search across everything a packer might type: name, Trade Me username,
@@ -231,7 +253,7 @@ function Address({ shipTo, isTradeMe, usernames }: { shipTo: ShipTo[]; isTradeMe
   );
 }
 
-export function PackedList({ packages, legacy = [], days, loading, error, undoingId, onUndo, onUndoLegacy, mode = "packed", query = "", waitingByBag = {}, unmatched = [] }: {
+export function PackedList({ packages, legacy = [], days, loading, error, undoingId, onUndo, onUndoLegacy, mode = "packed", query = "", waitingByBag = {}, unmatched = [], showOlder = false }: {
   packages: PackedPackageView[];
   legacy?: LegacyPackedParcel[];
   onUndoLegacy?: (parcel: LegacyPackedParcel) => void;
@@ -244,11 +266,14 @@ export function PackedList({ packages, legacy = [], days, loading, error, undoin
   query?: string;
   waitingByBag?: Record<string, string[]>;
   unmatched?: UnmatchedDispatch[];
+  showOlder?: boolean;
 }) {
   if (error) return <Card><Text as="p" tone="critical">⚠️ {error}</Text></Card>;
 
   // In "sent" mode the caller passes only sent bags.
-  const all = buildBags(packages, legacy, waitingByBag).filter((b) => (mode === "sent" ? true : mode === "ready" ? b.ready : !b.ready));
+  const all = buildBags(packages, legacy, waitingByBag)
+    .filter((b) => (mode === "sent" ? true : mode === "ready" ? b.ready : !b.ready))
+    .filter((b) => mode === "sent" || showOlder || !isOlderBag(b));
   const bags = query.trim() ? all.filter((b) => matchesQuery(b, query)) : all;
 
   if (mode === "sent") {
