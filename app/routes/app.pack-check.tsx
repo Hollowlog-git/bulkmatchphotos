@@ -96,13 +96,19 @@ const PURPLE = { bg: "#d4b3f5", text: "#3d1361" };
 const PURPLE_START_IDX = 12;
 const PALETTE_FROM_PURPLE = [PURPLE, ...PALETTE];
 const STORAGE_KEY = "packcheck_session";
-const OMNIVORE_SIGNATURE_SHIPPING_AMOUNT = 12.3;
+// Signature courier shipping prices, in cents (compared exactly: a
+// floating-point "within a cent" check also matched the neighbouring cent).
+const OMNIVORE_SIGNATURE_CENTS = 1230; // Omnivore orders, any shipping title
+const SIGNATURE_1249_CENTS = 1249; // Omnivore (Trade Me) orders, or a "Post" line
 
 function isSignatureShipping(o: Order) {
   if (/signature/i.test(o.shippingTitle)) return true;
+  const cents = Math.round(o.shippingAmount * 100);
   // Omnivore orders don't label the shipping line "Signature" — it just says
-  // "Post" — so fall back to identifying it by its fixed $12.30 price.
-  return Math.abs(o.shippingAmount - OMNIVORE_SIGNATURE_SHIPPING_AMOUNT) < 0.01;
+  // "Post" — so they're identified by their fixed price.
+  if (cents === OMNIVORE_SIGNATURE_CENTS) return true;
+  if (cents === SIGNATURE_1249_CENTS && (o.channel === "Trade Me" || /\bpost\b/i.test(o.shippingTitle))) return true;
+  return false;
 }
 
 function getPrefixColour(sku: string) {
