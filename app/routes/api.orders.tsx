@@ -3,6 +3,72 @@ import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { loadSentIndex } from "../lib/dispatch.server";
 
+
+// Line-item fields Pack Check needs (shared by the main query and the
+// follow-up pages for orders with more than 50 lines).
+const LINE_ITEM_NODE = `
+                    node {
+                      id
+                      title
+                      quantity
+                      currentQuantity
+                      product {
+                        id
+                        handle
+                        onlineStoreUrl
+                      }
+                      originalUnitPriceSet {
+                        shopMoney {
+                          amount
+                          currencyCode
+                        }
+                      }
+                      discountedUnitPriceSet {
+                        shopMoney {
+                          amount
+                        }
+                      }
+                      variant {
+                        sku
+                        title
+                        product {
+                          id
+                          handle
+                          onlineStoreUrl
+                          featuredImage {
+                            url
+                          }
+                        }
+                      }
+                    }
+`;
+
+// Orders with more than 50 lines: fetch the rest, 100 at a time, so no
+// order is ever cut short (there's no per-order cap).
+async function fetchRemainingLines(admin: any, orderEdges: any[]) {
+  for (const edge of orderEdges) {
+    let page = edge.node.lineItems?.pageInfo;
+    while (page?.hasNextPage) {
+      const res = await admin.graphql(`#graphql
+        query PackCheckMoreLines($id: ID!, $after: String) {
+          order(id: $id) {
+            lineItems(first: 100, after: $after) {
+              pageInfo { hasNextPage endCursor }
+              edges {
+                ${LINE_ITEM_NODE}
+              }
+            }
+          }
+        }`, { variables: { id: edge.node.id, after: page.endCursor } });
+      const data: any = await res.json();
+      const more = data?.data?.order?.lineItems;
+      if (!more) { console.error("[orders] couldn't fetch more lines for", edge.node.name, JSON.stringify(data?.errors ?? null)); break; }
+      edge.node.lineItems.edges.push(...more.edges);
+      page = more.pageInfo;
+    }
+  }
+}
+
 const PAGE_SIZE = 50;
 const MAX_ORDERS = 150;
 
@@ -83,6 +149,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
                 }
                 discountCodes
                 lineItems(first: 50) {
+                  pageInfo {
+                    hasNextPage
+                    endCursor
+                  }
                   edges {
                     node {
                       id
@@ -158,6 +228,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     // dispatched (fulfilled in Shopify, or reported sent by the local app),
     // whether or not it was packed.
     const clearance = new URL(request.url).searchParams.get("mode") === "clearance";
+
+    await fetchRemainingLines(admin, edgesAll.slice(0, MAX_ORDERS));
 
     const orders = edgesAll.slice(0, MAX_ORDERS)
       .filter((edge: any) => !sentOrders.has(edge.node.id))

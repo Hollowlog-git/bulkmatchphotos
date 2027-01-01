@@ -33,9 +33,19 @@ export const LIVE_ORDERS_QUERY = `#graphql
           channelDefinition { handle channelName }
         }
         lineItems(first: 100) {
-          pageInfo { hasNextPage }
+          pageInfo { hasNextPage endCursor }
           nodes { id sku quantity currentQuantity }
         }
+      }
+    }
+  }`;
+
+const MORE_LINES_QUERY = `#graphql
+  query PackCompleteMoreLines($id: ID!, $after: String) {
+    order(id: $id) {
+      lineItems(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id sku quantity currentQuantity }
       }
     }
   }`;
@@ -61,7 +71,20 @@ export async function fetchLiveOrders(graphql: Graphql, ids: string[]): Promise<
     const data: any = await res.json();
     if (data?.errors) throw new Error("Shopify order lookup failed");
     for (const n of data?.data?.nodes ?? []) {
-      if (n?.id) live.set(n.id, { ...n, lineItems: n.lineItems?.nodes ?? [], lineItemsComplete: !n.lineItems?.pageInfo?.hasNextPage });
+      if (!n?.id) continue;
+      const lineItems = [...(n.lineItems?.nodes ?? [])];
+      // More than 100 lines: fetch the rest so nothing is cut short.
+      let page = n.lineItems?.pageInfo;
+      let complete = !page?.hasNextPage;
+      while (page?.hasNextPage) {
+        const more: any = await (await graphql(MORE_LINES_QUERY, { variables: { id: n.id, after: page.endCursor } })).json();
+        const li = more?.data?.order?.lineItems;
+        if (!li) break;
+        lineItems.push(...li.nodes);
+        page = li.pageInfo;
+        complete = !page?.hasNextPage;
+      }
+      live.set(n.id, { ...n, lineItems, lineItemsComplete: complete });
     }
   }
   return live;
